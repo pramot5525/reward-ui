@@ -1,25 +1,27 @@
 import { rewardServiceAPI } from '@/core/api/reward/api-client'
+import { backendErrorResponse, badRequest, parseRewardId } from '@/core/api/bff/route-helpers'
 import { NextRequest } from 'next/server'
 
 export type RewardCodeListResponse = {
   id: number
   code: string
   isAvailable: boolean
-  expiredDate: string
+  expiredDate: string | null
 }
 
 export type BffGetRewardCodeListResponse = RewardCodeListResponse[]
 
 export async function GET(request: NextRequest) {
   try {
-    const { data } = await rewardServiceAPI.get<RewardCodeListResponse[]>(
-      '/api/v1/reward/code',
-      { params: request.nextUrl.searchParams },
-    )
+    const rewardId = parseRewardId(request.nextUrl.searchParams.get('rewardId'))
+    if (rewardId === null) return badRequest('rewardId is required')
+
+    const { data } = await rewardServiceAPI.get<RewardCodeListResponse[]>('/api/v1/reward/code', {
+      params: { rewardId },
+    })
 
     return Response.json(data, { status: 200 })
   } catch (e) {
-    console.error('reward-code-lists error', e)
-    return Response.json('Internal error', { status: 500 })
+    return backendErrorResponse('reward-code-lists', e)
   }
 }

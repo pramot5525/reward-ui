@@ -1,6 +1,6 @@
 import dayjs from 'dayjs'
 import { UseFormSetError } from 'react-hook-form'
-import { FormDataReward } from '../types/reward.types'
+import { FormDataReward, RewardConditionBy, toApiConditionBy } from '../types/reward.types'
 
 type RewardInfoPayload = {
   title: string
@@ -22,17 +22,22 @@ export type CreateRewardPayload = {
   isLimitRedeem: boolean
   countLimitRedeem: number
   tiers: string[]
+  userIds: string[]
   infoTH: RewardInfoPayload
   infoEN: RewardInfoPayload
 }
 
+// conditionBy and the redeem limit cannot be changed after creation, so they
+// are not sent on update.
 export type UpdateRewardPayload = {
   id: number
   redeemPoint: number
   startDate: string
   endDate: string
-  isLimitRedeem: boolean
-  countLimitRedeem: number
+  tiers?: string[]
+  userIds?: string[]
+  infoTH: RewardInfoPayload
+  infoEN: RewardInfoPayload
 }
 
 const validateDates = (
@@ -49,6 +54,19 @@ const validateDates = (
   return true
 }
 
+// The form has a single language, so the same content is stored for TH and EN.
+const buildInfo = (data: FormDataReward, bannerUrl: string, logoUrl: string): RewardInfoPayload => ({
+  title: data.rewardName,
+  subtitle: data.rewardSubtitle ?? '',
+  description: convertRGBToHex(data.rewardDescription ?? ''),
+  termCondition: convertRGBToHex(data.rewardCondition),
+  bannerUrl,
+  logoUrl,
+  isCodeDisplayed: true,
+  isQrDisplayed: data.isQrDisplayed,
+  isBarcodeDisplayed: data.isBarcodeDisplayed,
+})
+
 export const buildCreateRewardPayload = (
   data: FormDataReward,
   setError: UseFormSetError<FormDataReward>,
@@ -57,26 +75,18 @@ export const buildCreateRewardPayload = (
 ): CreateRewardPayload | null => {
   if (!validateDates(data, setError)) return null
 
-  const info: RewardInfoPayload = {
-    title: data.rewardName,
-    subtitle: data.rewardSubtitle ?? '',
-    description: convertRGBToHex(data.rewardDescription ?? ''),
-    termCondition: convertRGBToHex(data.rewardCondition),
-    bannerUrl,
-    logoUrl,
-    isCodeDisplayed: data.isCodeDisplayed,
-    isQrDisplayed: data.isQrDisplayed,
-    isBarcodeDisplayed: data.isBarcodeDisplayed,
-  }
+  const byTier = data.conditionBy === RewardConditionBy.TIER
+  const info = buildInfo(data, bannerUrl, logoUrl)
 
   return {
     redeemPoint: Number(data.rewardPoint),
     startDate: data.startDateOfPointExchange,
     endDate: data.endDateOfPointExchange,
-    conditionBy: data.conditionBy.toLowerCase(),
+    conditionBy: toApiConditionBy(data.conditionBy),
     isLimitRedeem: data.isLimitRedeem,
-    countLimitRedeem: data.countLimitRedeem,
-    tiers: data.customerTiers,
+    countLimitRedeem: data.isLimitRedeem ? data.countLimitRedeem : 0,
+    tiers: byTier ? data.customerTiers : [],
+    userIds: byTier ? [] : data.customerIds.map(String),
     infoTH: info,
     infoEN: info,
   }
@@ -86,16 +96,27 @@ export const buildUpdateRewardPayload = (
   data: FormDataReward,
   setError: UseFormSetError<FormDataReward>,
   rewardId: number,
+  bannerUrl: string,
+  logoUrl: string,
 ): UpdateRewardPayload | null => {
   if (!validateDates(data, setError)) return null
+
+  const info = buildInfo(data, bannerUrl, logoUrl)
+  // The API replaces the whole list, so new user IDs are sent together with
+  // the ones the reward already has.
+  const audience =
+    data.conditionBy === RewardConditionBy.TIER
+      ? { tiers: data.customerTiers }
+      : { userIds: [...new Set([...data.currentCustomerIds, ...data.customerIds.map(String)])] }
 
   return {
     id: rewardId,
     redeemPoint: Number(data.rewardPoint),
     startDate: data.startDateOfPointExchange,
     endDate: data.endDateOfPointExchange,
-    isLimitRedeem: data.isLimitRedeem,
-    countLimitRedeem: data.countLimitRedeem,
+    ...audience,
+    infoTH: info,
+    infoEN: info,
   }
 }
 

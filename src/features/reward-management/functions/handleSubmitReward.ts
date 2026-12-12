@@ -1,13 +1,17 @@
 import { UseFormSetError } from 'react-hook-form'
+import { mutate } from 'swr'
 import { FormDataReward } from '../types/reward.types'
 import { buildCreateRewardPayload, buildUpdateRewardPayload } from './handleFormData'
 import { handleRewardCode } from './handleRewardCode'
 import { bffAPI } from '@/core/api/bff/api-client'
+import { bffErrorMessage } from '@/core/api/bff/api-error'
 import type { BffPostRewardMasterResponse } from '@/app/api/reward/create-reward/route'
 import type { BffRewardCreateRewardCodeRequest } from '@/app/api/reward/create-reward-code/route'
-import type { BffRewardCreateRewardUserRequest } from '@/app/api/reward/create-reward-user/route'
 import type { BffUploadImageResponse } from '@/app/api/reward/upload-image/route'
-import { AxiosResponse } from 'axios'
+
+export const ADD_REWARD_ID = 'add-reward'
+/** Query flag on the edit page: the reward was created but its codes were not. */
+export const CODES_FAILED_PARAM = 'codesFailed'
 
 const uploadImageIfFile = async (image: File | string): Promise<string> => {
   if (typeof image === 'string') return image
@@ -17,66 +21,67 @@ const uploadImageIfFile = async (image: File | string): Promise<string> => {
   return res.data.url
 }
 
+// Drops every cached reward response (list, details, codes) so pages opened
+// after a save load fresh data instead of what they showed before it.
+const invalidateRewardCache = () =>
+  mutate((key) => typeof key === 'string' && key.startsWith('/api/reward/'), undefined, {
+    revalidate: true,
+  })
+
+const createRewardCode = (payload: BffRewardCreateRewardCodeRequest) =>
+  bffAPI.post('/api/reward/create-reward-code', payload)
+
+/**
+ * Saves the form. Throws an Error whose message can be shown to the admin.
+ * Returns without navigating when the form has a validation error to fix.
+ */
 export const handleSubmitRewardForm = async (
   data: FormDataReward,
   setError: UseFormSetError<FormDataReward>,
   rewardId: string,
   push: (path: string) => void,
 ) => {
-  data.isCodeDisplayed = true
-
-  const [bannerUrl, logoUrl] = await Promise.all([
-    uploadImageIfFile(data.rewardImage),
-    uploadImageIfFile(data.rewardLogo),
-  ])
-
   const rewardCodeData = handleRewardCode(data)
-  const rewardUserData = {
-    customerIds: data.customerIds.map((id) => String(id)),
-  }
-
-  const isAdd = rewardId === 'add-reward'
 
   try {
-    if (isAdd) {
+    const [bannerUrl, logoUrl] = await Promise.all([
+      uploadImageIfFile(data.rewardImage),
+      uploadImageIfFile(data.rewardLogo),
+    ])
+
+    if (rewardId === ADD_REWARD_ID) {
       const payload = buildCreateRewardPayload(data, setError, bannerUrl, logoUrl)
       if (!payload) return
 
-      const res: AxiosResponse<BffPostRewardMasterResponse> = await bffAPI.post(
-        '/api/reward/create-reward',
-        payload,
-      )
+      const res = await bffAPI.post<BffPostRewardMasterResponse>('/api/reward/create-reward', payload)
       const newRewardId = res.data.id
 
       if (rewardCodeData) {
-        await createRewardCode({ ...rewardCodeData, rewardId: newRewardId })
-      }
-      if (rewardUserData.customerIds.length) {
-        await createRewardUser({ rewardId: newRewardId, customerIds: rewardUserData.customerIds })
+        try {
+          await createRewardCode({ ...rewardCodeData, rewardId: newRewardId })
+        } catch {
+          // The reward now exists. Saving this form again would create a second
+          // one, so continue on the new reward's edit page instead.
+          await invalidateRewardCache()
+          push(`/reward-management/${newRewardId}?${CODES_FAILED_PARAM}=1`)
+          return
+        }
       }
     } else {
-      const payload = buildUpdateRewardPayload(data, setError, Number(rewardId))
+      const rewardIdNumber = Number(rewardId)
+      const payload = buildUpdateRewardPayload(data, setError, rewardIdNumber, bannerUrl, logoUrl)
       if (!payload) return
 
       await bffAPI.put('/api/reward/update-reward', payload)
 
-      const rewardIdNumber = Number(rewardId)
       if (rewardCodeData) {
         await createRewardCode({ ...rewardCodeData, rewardId: rewardIdNumber })
       }
-      if (rewardUserData.customerIds.length) {
-        await createRewardUser({ rewardId: rewardIdNumber, customerIds: rewardUserData.customerIds })
-      }
     }
-
-    push('/reward-management')
-  } catch {
-    throw new Error('Submit failed')
+  } catch (e) {
+    throw new Error(bffErrorMessage(e))
   }
+
+  await invalidateRewardCache()
+  push('/reward-management')
 }
-
-const createRewardCode = (payload: BffRewardCreateRewardCodeRequest) =>
-  bffAPI.post('/api/reward/create-reward-code', payload)
-
-const createRewardUser = (payload: BffRewardCreateRewardUserRequest) =>
-  bffAPI.post('/api/reward/create-reward-user', payload)

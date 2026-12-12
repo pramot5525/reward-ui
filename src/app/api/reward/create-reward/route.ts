@@ -1,4 +1,5 @@
 import { rewardServiceAPI } from '@/core/api/reward/api-client'
+import { backendErrorResponse, badRequest, readJson } from '@/core/api/bff/route-helpers'
 
 export type BffPostRewardMasterResponse = {
   id: number
@@ -6,7 +7,8 @@ export type BffPostRewardMasterResponse = {
 
 export async function POST(request: Request) {
   try {
-    const body = await request.json()
+    const body = await readJson<Record<string, unknown>>(request)
+    if (!body) return badRequest('invalid request body')
 
     const { data } = await rewardServiceAPI.post<BffPostRewardMasterResponse>(
       '/api/v1/reward',
@@ -15,7 +17,6 @@ export async function POST(request: Request) {
 
     return Response.json(data, { status: 201 })
   } catch (e) {
-    console.error('create-reward error', e)
-    return Response.json('Internal error', { status: 500 })
+    return backendErrorResponse('create-reward', e)
   }
 }

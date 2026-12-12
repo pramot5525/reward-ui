@@ -1,4 +1,5 @@
 import { rewardServiceAPI } from '@/core/api/reward/api-client'
+import { backendErrorResponse } from '@/core/api/bff/route-helpers'
 
 export const dynamic = 'force-dynamic'
 
@@ -20,7 +21,6 @@ export async function GET() {
 
     return Response.json(data, { status: 200 })
   } catch (e) {
-    console.error('tier-lists error', e)
-    return Response.json('Internal error', { status: 500 })
+    return backendErrorResponse('tier-lists', e)
   }
 }

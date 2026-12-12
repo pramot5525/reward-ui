@@ -1,4 +1,5 @@
 import { rewardServiceAPI } from '@/core/api/reward/api-client'
+import { backendErrorResponse } from '@/core/api/bff/route-helpers'
 import { NextRequest } from 'next/server'
 
 export const dynamic = 'force-dynamic'
@@ -37,7 +38,10 @@ export type BffGetRewardListResponse = {
 export async function GET(request: NextRequest) {
   try {
     const { data } = await rewardServiceAPI.get<BffGetRewardListResponse>('/api/v1/reward/list', {
-      params: request.nextUrl.searchParams,
+      params: {
+        page: request.nextUrl.searchParams.get('page') ?? '1',
+        limit: request.nextUrl.searchParams.get('limit') ?? '10',
+      },
       headers: {
         'Accept-Language': request.headers.get('Accept-Language') ?? 'th',
       },
@@ -45,7 +49,6 @@ export async function GET(request: NextRequest) {
 
     return Response.json(data, { status: 200 })
   } catch (e) {
-    console.error('reward-list error', e)
-    return Response.json('Internal error', { status: 500 })
+    return backendErrorResponse('reward-list', e)
   }
 }
