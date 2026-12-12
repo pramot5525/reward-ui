@@ -1,4 +1,5 @@
 import { rewardServiceAPI } from '@/core/api/reward/api-client'
+import { backendErrorResponse, badRequest, parseRewardId, readJson } from '@/core/api/bff/route-helpers'
 import { NextRequest } from 'next/server'
 
 export type BffRewardDeleteRewardRequest = {
@@ -7,13 +8,14 @@ export type BffRewardDeleteRewardRequest = {
 
 export async function DELETE(request: NextRequest) {
   try {
-    const { rewardId } = (await request.json()) as BffRewardDeleteRewardRequest
+    const body = await readJson<BffRewardDeleteRewardRequest>(request)
+    const rewardId = parseRewardId(body?.rewardId)
+    if (rewardId === null) return badRequest('rewardId is required')
 
     await rewardServiceAPI.delete(`/api/v1/reward/${rewardId}`)
 
     return Response.json(null, { status: 200 })
   } catch (e) {
-    console.error('delete-reward error', e)
-    return Response.json('Internal error', { status: 500 })
+    return backendErrorResponse('delete-reward', e)
   }
 }

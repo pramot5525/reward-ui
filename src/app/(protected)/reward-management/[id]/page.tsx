@@ -1,6 +1,6 @@
 'use client'
-import { useState, useEffect } from 'react'
-import { useParams, useRouter } from 'next/navigation'
+import { useState } from 'react'
+import { useParams, useRouter, useSearchParams } from 'next/navigation'
 import { FormProvider, SubmitHandler, useForm } from 'react-hook-form'
 import { zodResolver } from '@hookform/resolvers/zod'
 import type { FormDataReward } from '@/features/reward-management/types/reward.types'
@@ -9,12 +9,14 @@ import { rewardInfoSchema, updateRewardInfoSchema } from '@/features/reward-mana
 import type { Resolver } from 'react-hook-form'
 import { useGetRewardDetail } from '@/features/reward-management/hooks/useGetRewardDetail'
 import { useGetRewardCodeList } from '@/features/reward-management/hooks/useGetRewardCodeList'
-import { useGetRewardUser } from '@/features/reward-management/hooks/useGetRewardUser'
-import { handleSubmitRewardForm } from '@/features/reward-management/functions/handleSubmitReward'
+import { useTierList } from '@/features/reward-management/hooks/useTierList'
+import {
+  ADD_REWARD_ID,
+  CODES_FAILED_PARAM,
+  handleSubmitRewardForm,
+} from '@/features/reward-management/functions/handleSubmitReward'
 import RewardInfoTabs from '@/features/reward-management/components/RewardInfoTabs'
 import RewardCodeTabs from '@/features/reward-management/components/RewardCodeTabs'
-import { bffAPI } from '@/core/api/bff/api-client'
-import type { BffLoyaltyGetTierListResponse } from '@/app/api/loyalty/tier-lists/route'
 
 const defaultValues: FormDataReward = {
   rewardName: '',
@@ -46,46 +48,40 @@ const defaultValues: FormDataReward = {
 export default function RewardManagementFormPage() {
   const params = useParams()
   const router = useRouter()
+  const searchParams = useSearchParams()
   const rewardId = params.id as string
-  const isAddRewardPage = rewardId === 'add-reward'
+  const isAddRewardPage = rewardId === ADD_REWARD_ID
+  // Set when this reward was just created but its codes could not be saved.
+  const codesFailed = searchParams.get(CODES_FAILED_PARAM) === '1'
 
-  const [activeTab, setActiveTab] = useState(0)
-  const [rewardTiers, setRewardTiers] = useState<BffLoyaltyGetTierListResponse>()
-  const [submitError, setSubmitError] = useState('')
+  const [activeTab, setActiveTab] = useState(codesFailed ? 1 : 0)
+  const [submitError, setSubmitError] = useState(
+    codesFailed ? 'สร้างรางวัลแล้ว แต่เพิ่มโค้ดรางวัลไม่สำเร็จ กรุณาเพิ่มโค้ดอีกครั้ง' : '',
+  )
 
   const schema = isAddRewardPage ? rewardInfoSchema : updateRewardInfoSchema
   const methods = useForm<FormDataReward>({
-    // eslint-disable-next-line @typescript-eslint/no-explicit-any
     resolver: zodResolver(schema) as unknown as Resolver<FormDataReward>,
     defaultValues,
   })
 
-  const { isLoading } = useGetRewardDetail(
+  const { isLoading, error: detailError } = useGetRewardDetail(
     isAddRewardPage ? '' : rewardId,
-    (data) => methods.reset((prev) => ({ ...data, currentCustomerIds: prev.currentCustomerIds })),
-  )
-
-  const { isLoading: isLoadingUser } = useGetRewardUser(
-    isAddRewardPage ? '' : rewardId,
-    (ids) => methods.reset((prev) => ({ ...prev, currentCustomerIds: ids })),
+    (data) => methods.reset(data),
   )
 
   const { rewardCodeList, isLoading: isLoadingCodes } = useGetRewardCodeList(
     isAddRewardPage ? '' : rewardId,
   )
 
-  useEffect(() => {
-    void bffAPI.get<BffLoyaltyGetTierListResponse>('/api/loyalty/tier-lists').then(({ data }) => {
-      setRewardTiers(data)
-    })
-  }, [])
+  const { tiers, isLoading: isLoadingTiers, error: tiersError } = useTierList()
 
   const onSubmit: SubmitHandler<FormDataReward> = async (data) => {
     try {
       setSubmitError('')
       await handleSubmitRewardForm(data, methods.setError, rewardId, router.push)
-    } catch {
-      setSubmitError('เกิดข้อผิดพลาด กรุณาลองใหม่อีกครั้ง')
+    } catch (e) {
+      setSubmitError(e instanceof Error ? e.message : 'เกิดข้อผิดพลาด กรุณาลองใหม่อีกครั้ง')
     }
   }
 
@@ -93,7 +89,8 @@ export default function RewardManagementFormPage() {
     setSubmitError('กรุณากรอกข้อมูลให้ครบถ้วน')
   }
 
-  const isPageLoading = isLoading || isLoadingUser || isLoadingCodes
+  const isPageLoading = isLoading || isLoadingCodes || isLoadingTiers
+  const loadError = detailError || tiersError
 
   return (
     <div className="flex h-full flex-col">
@@ -123,7 +120,7 @@ export default function RewardManagementFormPage() {
             </button>
             <button
               onClick={methods.handleSubmit(onSubmit, onError)}
-              disabled={methods.formState.isSubmitting}
+              disabled={methods.formState.isSubmitting || isPageLoading || !!loadError}
               className="rounded-xl bg-blue-600 px-5 py-2 text-sm font-semibold text-white hover:bg-blue-700 disabled:opacity-40"
               data-testid="save-btn"
             >
@@ -170,11 +167,15 @@ export default function RewardManagementFormPage() {
               <div className="flex h-64 items-center justify-center">
                 <div className="h-8 w-8 animate-spin rounded-full border-4 border-blue-600 border-t-transparent" />
               </div>
-            ) : rewardTiers?.data ? (
+            ) : loadError || !tiers ? (
+              <div className="rounded-lg border border-red-300 bg-red-50 p-4 text-sm text-red-700">
+                ไม่สามารถโหลดข้อมูลได้ กรุณาลองใหม่อีกครั้ง
+              </div>
+            ) : (
               <>
                 {activeTab === 0 ? (
                   <RewardInfoTabs
-                    rewardTiers={rewardTiers.data}
+                    rewardTiers={tiers}
                     handleChangeTab={() => setActiveTab(1)}
                     isAddRewardPage={isAddRewardPage}
                   />
@@ -186,10 +187,6 @@ export default function RewardManagementFormPage() {
                   />
                 )}
               </>
-            ) : (
-              <div className="flex h-64 items-center justify-center">
-                <div className="h-8 w-8 animate-spin rounded-full border-4 border-blue-600 border-t-transparent" />
-              </div>
             )}
           </div>
         </form>

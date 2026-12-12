@@ -1,5 +1,5 @@
 'use client'
-import { ChangeEvent } from 'react'
+import { ChangeEvent, useEffect, useState } from 'react'
 import { Controller, useFormContext } from 'react-hook-form'
 import { FontAwesomeIcon } from '@fortawesome/react-fontawesome'
 import { faFileLines, faImage, faChevronRight } from '@fortawesome/free-solid-svg-icons'
@@ -38,6 +38,33 @@ function FieldRow({
   )
 }
 
+// Shows a stored image by URL, or a newly chosen file through an object URL
+// that is released when the file changes or the form unmounts.
+function ImagePreview({
+  image,
+  alt,
+  className,
+}: {
+  image: File | string
+  alt: string
+  className: string
+}) {
+  const [objectUrl, setObjectUrl] = useState('')
+
+  useEffect(() => {
+    if (!(image instanceof File)) return
+    const url = URL.createObjectURL(image)
+    // eslint-disable-next-line react-hooks/set-state-in-effect -- the URL must be created and revoked together
+    setObjectUrl(url)
+    return () => URL.revokeObjectURL(url)
+  }, [image])
+
+  const src = image instanceof File ? objectUrl : image
+  if (!src) return null
+  // eslint-disable-next-line @next/next/no-img-element -- object URLs and arbitrary CDN hosts
+  return <img src={src} alt={alt} className={className} />
+}
+
 function SectionTitle({ title }: { title: string }) {
   return (
     <div className="bg-gray-100 px-6 py-3">
@@ -62,16 +89,12 @@ export default function RewardInfoTabs({
 
   watch('conditionBy')
   watch('isLimitRedeem')
+  const rewardImage = watch('rewardImage')
+  const rewardLogo = watch('rewardLogo')
 
   const conditionBy = getValues('conditionBy')
   const isLimitRedeem = getValues('isLimitRedeem')
 
-  const getImageURL = (field: keyof FormDataReward) => {
-    const file = getValues(field)
-    if (file instanceof File) return URL.createObjectURL(file)
-    if (typeof file === 'string') return file
-    return ''
-  }
 
   return (
     <div className="flex flex-col gap-6">
@@ -188,13 +211,13 @@ export default function RewardInfoTabs({
               <Controller
                 name="isQrDisplayed"
                 control={control}
-                render={({ field: { ref: _ref, value, ...field } }) => (
+                render={({ field: { ref, value, ...field } }) => (
                   <label className="flex cursor-pointer items-center gap-2 text-sm">
                     <input
                       type="checkbox"
                       {...field}
+                      ref={ref}
                       checked={value}
-                      onChange={field.onChange}
                       data-testid="qrcode"
                       className="h-4 w-4 rounded"
                     />
@@ -205,13 +228,13 @@ export default function RewardInfoTabs({
               <Controller
                 name="isBarcodeDisplayed"
                 control={control}
-                render={({ field: { ref: _ref, value, ...field } }) => (
+                render={({ field: { ref, value, ...field } }) => (
                   <label className="flex cursor-pointer items-center gap-2 text-sm">
                     <input
                       type="checkbox"
                       {...field}
+                      ref={ref}
                       checked={value}
-                      onChange={field.onChange}
                       data-testid="barcode"
                       className="h-4 w-4 rounded"
                     />
@@ -226,13 +249,14 @@ export default function RewardInfoTabs({
             <Controller
               name="conditionBy"
               control={control}
-              render={({ field: { ref: _ref, value, ...field } }) => (
+              render={({ field: { ref, value, ...field } }) => (
                 <div className="flex flex-col gap-4">
                   <div className="flex gap-5">
                     <label className="flex cursor-pointer items-center gap-2 text-sm">
                       <input
                         type="radio"
                         {...field}
+                        ref={ref}
                         disabled={!isAddRewardPage}
                         value={RewardConditionBy.TIER}
                         checked={value === RewardConditionBy.TIER}
@@ -262,16 +286,17 @@ export default function RewardInfoTabs({
             />
           </FieldRow>
 
-          <FieldRow label="จำกัดการแลก" required>
+          <FieldRow label="จำกัดการแลก" required error={errors.countLimitRedeem?.message}>
             <Controller
               name="isLimitRedeem"
               control={control}
-              render={({ field: { ref: _ref, value, ...field } }) => (
+              render={({ field: { ref, value, ...field } }) => (
                 <div className="flex items-center gap-5">
                   <label className="flex cursor-pointer items-center gap-2 text-sm">
                     <input
                       type="radio"
                       {...field}
+                      ref={ref}
                       disabled={!isAddRewardPage}
                       value="false"
                       checked={!value}
@@ -301,6 +326,8 @@ export default function RewardInfoTabs({
                           <input
                             type="number"
                             {...limitField}
+                            value={Number.isNaN(limitField.value) ? '' : limitField.value}
+                            onChange={(e) => limitField.onChange(e.target.valueAsNumber)}
                             min={1}
                             max={999}
                             disabled={!isAddRewardPage}
@@ -333,13 +360,7 @@ export default function RewardInfoTabs({
             error={errors.rewardImage?.message as string | undefined}
           >
             <div className="flex flex-col gap-2">
-              {getImageURL('rewardImage') && (
-                <img
-                  src={getImageURL('rewardImage')}
-                  alt="banner preview"
-                  className="h-[136px] w-[240px] rounded-lg object-cover"
-                />
-              )}
+              <ImagePreview image={rewardImage} alt="banner preview" className="h-[136px] w-[240px] rounded-lg object-cover" />
               <input
                 type="file"
                 accept="image/png,image/jpeg,image/jpg"
@@ -347,7 +368,7 @@ export default function RewardInfoTabs({
                 className="text-sm"
                 onChange={(e: ChangeEvent<HTMLInputElement>) => {
                   const file = e.target.files?.[0]
-                  setValue('rewardImage', file ?? '')
+                  setValue('rewardImage', file ?? '', { shouldDirty: true })
                 }}
               />
               <p className="text-xs text-gray-500">JPG, JPEG, PNG — สูงสุด 2 MB (1170×876 px)</p>
@@ -360,13 +381,7 @@ export default function RewardInfoTabs({
             error={errors.rewardLogo?.message as string | undefined}
           >
             <div className="flex flex-col gap-2">
-              {getImageURL('rewardLogo') && (
-                <img
-                  src={getImageURL('rewardLogo')}
-                  alt="logo preview"
-                  className="h-[74px] w-[74px] rounded-lg object-cover"
-                />
-              )}
+              <ImagePreview image={rewardLogo} alt="logo preview" className="h-[74px] w-[74px] rounded-lg object-cover" />
               <input
                 type="file"
                 accept="image/png,image/jpeg,image/jpg"
@@ -374,7 +389,7 @@ export default function RewardInfoTabs({
                 className="text-sm"
                 onChange={(e: ChangeEvent<HTMLInputElement>) => {
                   const file = e.target.files?.[0]
-                  setValue('rewardLogo', file ?? '')
+                  setValue('rewardLogo', file ?? '', { shouldDirty: true })
                 }}
               />
               <p className="text-xs text-gray-500">JPG, JPEG, PNG — สูงสุด 1 MB (128×128 px)</p>

@@ -1,5 +1,6 @@
 import { z } from 'zod'
 import { RewardConditionBy } from './types/reward.types'
+import { parseRewardCodes } from './functions/handleRewardCode'
 
 const MAX_BANNER_SIZE = 2 * 1024 * 1024
 const MAX_LOGO_SIZE = 1 * 1024 * 1024
@@ -22,7 +23,7 @@ const rewardPointSchema = z
   .string()
   .min(1, 'กรุณากรอกข้อมูล')
   .refine((val) => !isNaN(parseInt(val)), { message: 'กรุณากรอกข้อมูลให้ถูกต้อง' })
-  .refine((val) => parseInt(val) >= 0, { message: 'กรุณากรอกตามที่กำหนด' })
+  .refine((val) => parseInt(val) >= 1, { message: 'กรุณากรอกตามที่กำหนด' })
   .refine((val) => parseInt(val) <= 99999, { message: 'กรุณากรอกตามที่กำหนด' })
   .refine((val) => Number.isInteger(parseFloat(val)), { message: 'กรุณากรอกตามที่กำหนด' })
 
@@ -54,8 +55,36 @@ const commonRewardInfoSchema = z.object({
     .optional()
     .refine((data) => new Set(data).size === data?.length, { message: 'ข้อมูลซ้ำกัน' }),
   isLimitRedeem: z.boolean(),
-  countLimitRedeem: z.number().optional(),
+  countLimitRedeem: z.number({ error: 'กรุณากรอกจำนวน 1 - 999' }).optional(),
 })
+
+type CommonRewardInfo = z.infer<typeof commonRewardInfoSchema> & { rewardCodes?: string }
+
+// Rules shared by the add and edit forms that depend on more than one field.
+const refineCommon = (data: CommonRewardInfo, ctx: z.RefinementCtx) => {
+  if (data.isLimitRedeem) {
+    const count = data.countLimitRedeem
+    if (count === undefined || !Number.isInteger(count) || count < 1 || count > 999) {
+      ctx.addIssue({
+        code: z.ZodIssueCode.custom,
+        path: ['countLimitRedeem'],
+        message: 'กรุณากรอกจำนวน 1 - 999',
+      })
+    }
+  }
+
+  // A code can only be given to one user, so the API rejects repeats.
+  const codes = parseRewardCodes(data.rewardCodes)
+  if (codes.length > 1000) {
+    ctx.addIssue({
+      code: z.ZodIssueCode.custom,
+      path: ['rewardCodes'],
+      message: 'เพิ่มโค้ดได้ไม่เกิน 1,000 รายการต่อครั้ง',
+    })
+  } else if (new Set(codes).size !== codes.length) {
+    ctx.addIssue({ code: z.ZodIssueCode.custom, path: ['rewardCodes'], message: 'มีโค้ดซ้ำกัน' })
+  }
+}
 
 type RewardCodeData = {
   rewardCodes?: string
@@ -70,6 +99,8 @@ export const rewardInfoSchema = commonRewardInfoSchema
     endTimeRewardCode: nonEmptyString,
   })
   .superRefine((data, ctx) => {
+    refineCommon(data, ctx)
+
     if (data.conditionBy === RewardConditionBy.TIER && !data.customerTiers?.length) {
       ctx.addIssue({
         code: z.ZodIssueCode.custom,
@@ -94,6 +125,8 @@ export const updateRewardInfoSchema = commonRewardInfoSchema
     endTimeRewardCode: z.string().optional(),
   })
   .superRefine((data, ctx) => {
+    refineCommon(data, ctx)
+
     const fields: (keyof RewardCodeData)[] = ['rewardCodes', 'endDateRewardCode', 'endTimeRewardCode']
     const someEmpty = fields.some((f) => !data[f])
     const someFilled = fields.some((f) => !!data[f])

@@ -1,22 +1,12 @@
-import { jwtVerify } from 'jose'
 import { cookies } from 'next/headers'
-
-const SECRET = new TextEncoder().encode(
-  process.env.AUTH_SECRET ?? 'change-me-in-production-min-32-chars!!',
-)
+import { SESSION_COOKIE, verifySessionToken } from '@/core/auth/session'
 
 export async function GET() {
-  try {
-    const cookieStore = await cookies()
-    const token = cookieStore.get('session')?.value
+  const cookieStore = await cookies()
+  const username = await verifySessionToken(cookieStore.get(SESSION_COOKIE)?.value)
 
-    if (!token) {
-      return Response.json({ message: 'Unauthorized' }, { status: 401 })
-    }
-
-    const { payload } = await jwtVerify(token, SECRET)
-    return Response.json({ username: payload.username }, { status: 200 })
-  } catch {
+  if (!username) {
     return Response.json({ message: 'Unauthorized' }, { status: 401 })
   }
+  return Response.json({ username }, { status: 200 })
 }

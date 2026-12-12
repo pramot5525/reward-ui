@@ -1,4 +1,5 @@
 import { rewardServiceAPI } from '@/core/api/reward/api-client'
+import { backendErrorResponse } from '@/core/api/bff/route-helpers'
 
 export type BffUploadImageResponse = {
   url: string
@@ -13,9 +14,8 @@ export async function POST(request: Request) {
       formData,
     )
 
-    return Response.json(data, { status: 200 })
+    return Response.json(data, { status: 201 })
   } catch (e) {
-    console.error('upload-image error', e)
-    return Response.json('Internal error', { status: 500 })
+    return backendErrorResponse('upload-image', e)
   }
 }

@@ -1,4 +1,5 @@
 import { rewardServiceAPI } from '@/core/api/reward/api-client'
+import { backendErrorResponse, badRequest, parseRewardId } from '@/core/api/bff/route-helpers'
 import { NextRequest } from 'next/server'
 
 export type RewardDetailInfo = {
@@ -23,6 +24,7 @@ export type RewardDetail = {
   isLimitRedeem: boolean
   countLimitRedeem: number
   tiers: string[]
+  userIds: string[]
   info: RewardDetailInfo
 }
 
@@ -30,7 +32,8 @@ export type BffGetRewardDetailsResponse = RewardDetail
 
 export async function GET(request: NextRequest) {
   try {
-    const rewardId = request.nextUrl.searchParams.get('rewardId')
+    const rewardId = parseRewardId(request.nextUrl.searchParams.get('rewardId'))
+    if (rewardId === null) return badRequest('rewardId is required')
 
     const { data } = await rewardServiceAPI.get<RewardDetail>(`/api/v1/reward/${rewardId}`, {
       headers: { 'Accept-Language': 'th' },
@@ -38,7 +41,6 @@ export async function GET(request: NextRequest) {
 
     return Response.json(data, { status: 200 })
   } catch (e) {
-    console.error('reward-details error', e)
-    return Response.json('Internal error', { status: 500 })
+    return backendErrorResponse('reward-details', e)
   }
 }

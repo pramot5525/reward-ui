@@ -2,9 +2,9 @@ import useSWR from 'swr'
 import { bffFetcher } from '@/core/api/bff/fetcher'
 import type { BffGetRewardDetailsResponse, RewardDetail } from '@/app/api/reward/reward-details/route'
 import type { FormDataReward } from '../types/reward.types'
-import { RewardConditionBy } from '../types/reward.types'
+import { fromApiConditionBy } from '../types/reward.types'
 
-const mapRewardDetailFields = (data: RewardDetail): FormDataReward => ({
+export const mapRewardDetailFields = (data: RewardDetail): FormDataReward => ({
   rewardName: data.info.title,
   rewardSubtitle: data.info.subtitle,
   rewardPoint: data.redeemPoint.toString(),
@@ -22,25 +22,26 @@ const mapRewardDetailFields = (data: RewardDetail): FormDataReward => ({
   rewardCodes: '',
   endDateRewardCode: '',
   endTimeRewardCode: '',
-  conditionBy: (data.conditionBy.toUpperCase() as 'TIER' | 'USER_ID') ?? RewardConditionBy.TIER,
+  conditionBy: fromApiConditionBy(data.conditionBy),
   customerTiers: data.tiers ?? [],
   customerIds: [],
-  currentCustomerIds: [],
+  currentCustomerIds: data.userIds ?? [],
   customerIdsString: '',
   isLimitRedeem: data.isLimitRedeem,
-  countLimitRedeem: data.countLimitRedeem,
+  countLimitRedeem: data.countLimitRedeem || 1,
 })
 
 export const useGetRewardDetail = (
   rewardId: string,
   onSuccess?: (data: FormDataReward) => void,
 ) => {
-  const { data, isLoading, error } = useSWR<BffGetRewardDetailsResponse>(
+  const { isLoading, error } = useSWR<BffGetRewardDetailsResponse>(
     rewardId ? `/api/reward/reward-details?rewardId=${rewardId}` : null,
     bffFetcher,
     {
       revalidateOnFocus: false,
       revalidateOnReconnect: false,
+      shouldRetryOnError: false,
       refreshInterval: 0,
       onSuccess: (res) => {
         onSuccess?.(mapRewardDetailFields(res))
@@ -48,7 +49,5 @@ export const useGetRewardDetail = (
     },
   )
 
-  const rewardDetail = data && mapRewardDetailFields(data)
-
-  return { rewardDetail, isLoading, error }
+  return { isLoading, error }
 }

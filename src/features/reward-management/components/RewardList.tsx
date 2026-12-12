@@ -27,7 +27,8 @@ export default function RewardList({
   onPageSizeChange,
   onDeleteClick,
 }: RewardListProps) {
-  const isExpired = (endDate: string) => dayjs(endDate).isBefore(dayjs())
+  // endDate is inclusive: the reward runs until the end of that day.
+  const isExpired = (endDate: string) => dayjs(endDate).endOf('day').isBefore(dayjs())
 
   return (
     <div className="flex flex-col gap-6 rounded-xl bg-white p-6 shadow-sm">
